@@ -1,0 +1,105 @@
+syntax = "proto3";
+
+package osiris.v1;
+
+option csharp_namespace = "Osiris.V1";
+
+// =============================================================================
+// Osiris event contract — v1
+// =============================================================================
+// This file is the single source of truth shared by:
+//   - edge/  (DeepStream pipeline emits Detection + Track)
+//   - core/  (Rust gateway consumes Detection + Track, emits Decision)
+//   - hud/   (Unity client consumes Decision, renders overlays)
+//
+// Backward-compatibility rules:
+//   - never re-number a field
+//   - never change a field's type
+//   - additions are always optional
+// =============================================================================
+
+// ---------- Geometry ---------------------------------------------------------
+
+message BBox {
+  // Normalized image coords [0,1].
+  float x = 1;
+  float y = 2;
+  float w = 3;
+  float h = 4;
+}
+
+message Vec3 {
+  float x = 1;
+  float y = 2;
+  float z = 3;
+}
+
+// ---------- Detection (edge → core) ------------------------------------------
+
+enum ObjectClass {
+  OBJECT_CLASS_UNSPECIFIED = 0;
+  OBJECT_CLASS_PERSON      = 1;
+  OBJECT_CLASS_VEHICLE     = 2;
+  OBJECT_CLASS_DRONE       = 3;
+  OBJECT_CLASS_ANIMAL      = 4;
+  OBJECT_CLASS_PACKAGE     = 5;
+  OBJECT_CLASS_WEAPON      = 6;
+  OBJECT_CLASS_OTHER       = 99;
+}
+
+message Detection {
+  string       track_id   = 1;   // stable across frames (ByteTrack)
+  ObjectClass  class      = 2;
+  float        confidence = 3;   // [0,1]
+  BBox         bbox       = 4;
+  Vec3         velocity   = 5;   // px/s in image space; world-space later
+  uint64       ts_ns      = 6;   // capture time, monotonic ns
+  string       camera_id  = 7;
+}
+
+message DetectionBatch {
+  repeated Detection detections = 1;
+  uint64             frame_id   = 2;
+  uint64             ts_ns      = 3;
+}
+
+// ---------- Decision (core → hud) --------------------------------------------
+
+enum Action {
+  ACTION_UNSPECIFIED = 0;
+  ACTION_MONITOR     = 1;  // passive awareness
+  ACTION_TRACK       = 2;  // follow with eyes
+  ACTION_INVESTIGATE = 3;  // operator should look closely
+  ACTION_ALERT       = 4;  // immediate attention required
+}
+
+enum RiskLevel {
+  RISK_UNSPECIFIED = 0;
+  RISK_NOMINAL     = 1;
+  RISK_LOW         = 2;
+  RISK_MEDIUM      = 3;
+  RISK_HIGH        = 4;
+  RISK_CRITICAL    = 5;
+}
+
+message Decision {
+  string     track_id   = 1;
+  Action     action     = 2;
+  RiskLevel  risk       = 3;
+  float      confidence = 4;   // model + rule confidence fused
+  string     reason     = 5;   // short, human-readable; <= 60 chars
+  BBox       bbox       = 6;   // last-known position for HUD anchoring
+  ObjectClass class     = 7;
+  Vec3       velocity   = 8;
+  uint64     ts_ns      = 9;
+  bool       llm_escalated = 10;
+}
+
+// ---------- System state (core → hud, low rate) ------------------------------
+
+message SystemState {
+  RiskLevel overall_threat = 1;
+  uint32    active_alerts  = 2;
+  float     system_confidence = 3;  // [0,1]
+  uint64    ts_ns          = 4;
+}

@@ -1,0 +1,36 @@
+# Rust
+core/target/
+**/*.rs.bk
+**/pb/*.rs
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+
+# Unity
+hud/Library/
+hud/Temp/
+hud/Obj/
+hud/Build/
+hud/Builds/
+hud/Logs/
+hud/UserSettings/
+hud/MemoryCaptures/
+hud/Assets/Osiris/Pb/
+
+# Models
+edge/models/*.engine
+edge/models/*.onnx
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Secrets
+.env
+.env.*
+!.env.example

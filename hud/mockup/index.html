@@ -1,0 +1,501 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Osiris HUD — Operator View</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  /* ------------------------------------------------------------------ */
+  /*  Osiris HUD — design source of truth                              */
+  /*  Mirrors: hud/Assets/Osiris/Overlays/* in Unity                   */
+  /* ------------------------------------------------------------------ */
+
+  :root {
+    --visor:       #C3FFB7;
+    --visor-dim:   rgba(195, 255, 183, 0.55);
+    --visor-faint: rgba(195, 255, 183, 0.22);
+    --nominal:     #C3FFB7;
+    --monitor:     #7DFFA0;
+    --track:       #FFB547;
+    --investigate: #FF7A47;
+    --alert:       #FF3D3D;
+    --bg:          #06080A;
+    --matte:       #02040580;
+    --rule:        rgba(195, 255, 183, 0.35);
+    --type-mono:   "JetBrains Mono", ui-monospace, monospace;
+    --type-disp:   "Rajdhani", "Bahnschrift", system-ui, sans-serif;
+  }
+
+  *      { box-sizing: border-box; margin: 0; padding: 0; }
+  html,
+  body   { height: 100%; background: #000; color: var(--visor); font-family: var(--type-disp); overflow: hidden; }
+
+  /* Mock passthrough — a dim, low-contrast scene so overlays read */
+  .passthrough {
+    position: fixed; inset: 0;
+    background:
+      radial-gradient(ellipse at 50% 60%, #1b2018 0%, #0b0e0a 55%, #050706 100%),
+      linear-gradient(180deg, #060a08 0%, #0a0d0a 50%, #04060410 100%);
+  }
+  /* faint scene grid so the eye believes there's depth */
+  .passthrough::before {
+    content: "";
+    position: absolute; inset: 0;
+    background:
+      repeating-linear-gradient(0deg,   #ffffff05 0 1px, transparent 1px 80px),
+      repeating-linear-gradient(90deg,  #ffffff05 0 1px, transparent 1px 80px);
+    mask-image: radial-gradient(ellipse at 50% 65%, black 30%, transparent 75%);
+  }
+
+  /* The visor SVG defines the field-of-view stroke + clip mask */
+  .visor {
+    position: fixed; inset: 0;
+    pointer-events: none;
+    z-index: 5;
+  }
+  .visor svg { width: 100%; height: 100%; display: block; }
+
+  /* Everything below this layer is the operator data */
+  .hud {
+    position: fixed; inset: 0;
+    z-index: 4;
+    color: var(--visor);
+    font-family: var(--type-disp);
+  }
+
+  /* ----- Edge-of-vision status strip --------------------------------- */
+  .status {
+    position: absolute;
+    top: 4.2vh;
+    display: flex; gap: 2.2vw; align-items: baseline;
+    font-family: var(--type-mono);
+    font-size: 0.78rem;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+  .status .lbl   { color: var(--visor-dim); margin-right: 6px; }
+  .status .val   { color: var(--visor); font-weight: 700; }
+  .status .val.warn { color: var(--track); }
+  .status .val.crit { color: var(--alert); }
+
+  .status-left  { left: 7vw; }
+  .status-right { right: 7vw; }
+
+  /* tiny LED before each block */
+  .led {
+    display: inline-block; width: 8px; height: 8px;
+    background: var(--visor); margin-right: 8px;
+    box-shadow: 0 0 8px var(--visor);
+    transform: translateY(1px);
+  }
+  .led.warn { background: var(--track); box-shadow: 0 0 8px var(--track); }
+  .led.crit { background: var(--alert); box-shadow: 0 0 10px var(--alert); animation: pulse 1.1s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.35} }
+
+  /* ----- Threat bar (top center, between status blocks) -------------- */
+  .threat {
+    position: absolute; top: 3.2vh; left: 50%; transform: translateX(-50%);
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    font-family: var(--type-mono);
+  }
+  .threat .label { font-size: 0.7rem; letter-spacing: 0.3em; color: var(--visor-dim); }
+  .threat .level { font-family: var(--type-disp); font-size: 1.6rem; font-weight: 700; letter-spacing: 0.16em; color: var(--track); text-shadow: 0 0 12px rgba(255,181,71,0.35); }
+  .threat .ticks { display: flex; gap: 4px; margin-top: 2px; }
+  .threat .ticks span { width: 22px; height: 4px; background: var(--visor-faint); }
+  .threat .ticks span.on { background: var(--track); box-shadow: 0 0 6px rgba(255,181,71,0.8); }
+
+  /* ----- Bounding marker (per detected object) ----------------------- */
+  .marker {
+    position: absolute;
+    pointer-events: none;
+    color: var(--state, var(--visor));
+  }
+  .marker .frame {
+    position: relative;
+    width: 100%; height: 100%;
+  }
+  /* angular SDF-style corner brackets — no fills */
+  .marker .frame::before,
+  .marker .frame::after,
+  .marker .frame > i.tl,
+  .marker .frame > i.tr,
+  .marker .frame > i.bl,
+  .marker .frame > i.br {
+    content: ""; position: absolute; width: 18px; height: 18px;
+    border: 2px solid currentColor;
+  }
+  .marker .frame > i.tl { top: -2px;    left: -2px;    border-right: none; border-bottom: none; }
+  .marker .frame > i.tr { top: -2px;    right: -2px;   border-left: none;  border-bottom: none; }
+  .marker .frame > i.bl { bottom: -2px; left: -2px;    border-right: none; border-top: none; }
+  .marker .frame > i.br { bottom: -2px; right: -2px;   border-left: none;  border-top: none; }
+  .marker .frame::before, .marker .frame::after { display:none; } /* unused */
+
+  /* faint center tick on each marker */
+  .marker .center {
+    position: absolute; left: 50%; top: 50%;
+    width: 14px; height: 14px; transform: translate(-50%,-50%);
+    border: 1px solid currentColor; opacity: 0.55;
+  }
+  .marker .center::before,
+  .marker .center::after {
+    content: ""; position: absolute; background: currentColor;
+  }
+  .marker .center::before { left: -6px; top: 50%; width: 5px; height: 1px; transform: translateY(-50%); }
+  .marker .center::after  { right: -6px; top: 50%; width: 5px; height: 1px; transform: translateY(-50%); }
+
+  /* label block — anchored just above-right of the marker */
+  .marker .label {
+    position: absolute;
+    top: -6px; left: calc(100% + 10px);
+    transform: translateY(-100%);
+    padding: 4px 8px 5px;
+    border: 1px solid currentColor;
+    background: var(--matte);
+    font-family: var(--type-mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.12em;
+    line-height: 1.15;
+    white-space: nowrap;
+    text-transform: uppercase;
+    backdrop-filter: blur(2px);
+  }
+  .marker .label .row { display: flex; gap: 10px; }
+  .marker .label .row + .row { margin-top: 2px; }
+  .marker .label .k { color: var(--visor-dim); }
+  .marker .label .v { color: currentColor; font-weight: 700; }
+  .marker .label .id {
+    font-size: 0.62rem; opacity: 0.7; letter-spacing: 0.18em;
+    border-bottom: 1px solid currentColor; padding-bottom: 2px; margin-bottom: 3px;
+  }
+
+  /* connector line from marker corner to the label */
+  .marker .label::before {
+    content: ""; position: absolute;
+    left: -10px; bottom: -1px; width: 10px; height: 1px; background: currentColor;
+  }
+
+  /* short, actionable prompt under the label — the AI directive */
+  .marker .action {
+    position: absolute;
+    top: calc(100% + 8px); left: 0;
+    font-family: var(--type-disp);
+    font-size: 0.95rem;
+    font-weight: 700;
+    letter-spacing: 0.32em;
+    text-transform: uppercase;
+    color: currentColor;
+    text-shadow: 0 0 10px color-mix(in srgb, currentColor 40%, transparent);
+  }
+  .marker .action::before {
+    content: "▸ "; opacity: 0.8;
+  }
+
+  /* state colors */
+  .marker.s-nominal     { --state: var(--nominal); }
+  .marker.s-monitor     { --state: var(--monitor); }
+  .marker.s-track       { --state: var(--track); }
+  .marker.s-investigate { --state: var(--investigate); }
+  .marker.s-alert       { --state: var(--alert); }
+
+  .marker.s-alert .frame > i { border-width: 3px; animation: alertPulse 0.9s infinite; }
+  @keyframes alertPulse { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
+
+  /* ----- Critical callout (near source, high salience) --------------- */
+  .callout {
+    position: absolute;
+    padding: 8px 12px;
+    border: 1.5px solid var(--alert);
+    background: #15050580;
+    font-family: var(--type-disp);
+    color: var(--alert);
+    text-transform: uppercase;
+    letter-spacing: 0.22em;
+    font-weight: 700;
+    box-shadow: 0 0 18px rgba(255,61,61,0.25);
+  }
+  .callout .head {
+    font-size: 0.7rem; letter-spacing: 0.32em; opacity: 0.85; margin-bottom: 2px;
+    font-family: var(--type-mono);
+  }
+  .callout .body { font-size: 1rem; }
+
+  /* ----- Bottom action band (operator's primary directive) ---------- */
+  .directive {
+    position: absolute;
+    bottom: 8vh; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 18px;
+    padding: 10px 22px;
+    border: 1.5px solid var(--track);
+    background: var(--matte);
+    color: var(--track);
+    text-transform: uppercase;
+    letter-spacing: 0.32em;
+    font-family: var(--type-disp);
+    font-weight: 700;
+    font-size: 1.05rem;
+    text-shadow: 0 0 12px rgba(255,181,71,0.4);
+  }
+  .directive .pill {
+    font-family: var(--type-mono);
+    font-size: 0.7rem; letter-spacing: 0.22em;
+    padding: 2px 8px; border: 1px solid currentColor;
+    color: currentColor;
+  }
+
+  /* ----- Compass / heading tape (top center, below threat) ---------- */
+  .compass {
+    position: absolute; top: 12vh; left: 50%; transform: translateX(-50%);
+    font-family: var(--type-mono); color: var(--visor-dim);
+    font-size: 0.7rem; letter-spacing: 0.4em;
+    display: flex; gap: 28px;
+  }
+  .compass .now { color: var(--visor); font-weight: 700; border-bottom: 1px solid var(--visor); padding-bottom: 2px; }
+
+  /* ----- Compass minimap (heatmap, heading-up) ---------------------- */
+  /* Gaming-style minimap, oriented heading-up. Pips: tracks from the
+     decision feed, plus optional camera-FOV wedges and sensor cues.
+     Heat blooms are the one place fills are allowed — density doesn't
+     read in line-only — held to ≤25% alpha and color-mixed to state. */
+  .minimap {
+    position: absolute;
+    bottom: 12vh; right: 4vw;
+    width: 200px; height: 200px;
+    font-family: var(--type-mono);
+    pointer-events: none;
+  }
+  .minimap .tag {
+    position: absolute; top: -22px; left: 0; right: 0;
+    display: flex; justify-content: space-between;
+    font-size: 0.6rem; letter-spacing: 0.28em;
+    color: var(--visor-dim); text-transform: uppercase;
+  }
+  .minimap .tag .v { color: var(--visor); font-weight: 700; margin-left: 4px; }
+  .minimap .scale {
+    position: absolute; bottom: -16px; left: 0; right: 0;
+    text-align: center;
+    font-size: 0.55rem; letter-spacing: 0.22em; color: var(--visor-faint);
+    text-transform: uppercase;
+  }
+  .minimap svg.map { width: 100%; height: 100%; display: block; overflow: visible; }
+  .minimap text { font-family: var(--type-mono); fill: var(--visor-dim); font-size: 9px; letter-spacing: 0.18em; }
+  .minimap text.cardinal { fill: var(--visor); font-weight: 700; font-size: 10px; }
+
+  .minimap .ring        { fill: none; stroke: rgba(195,255,183,0.32); stroke-width: 1; }
+  .minimap .range-ring  { fill: none; stroke: rgba(195,255,183,0.18); stroke-width: 0.8; stroke-dasharray: 2 5; }
+  .minimap .hdg-tick    { stroke: var(--visor); stroke-width: 2; }
+  .minimap .op-chev     { fill: var(--visor); stroke: var(--visor); stroke-width: 0.5; }
+
+  .minimap .pip { stroke-width: 0; }
+  .minimap .pip.s-nominal     { fill: var(--nominal); }
+  .minimap .pip.s-monitor     { fill: var(--monitor); }
+  .minimap .pip.s-track       { fill: var(--track); }
+  .minimap .pip.s-investigate { fill: var(--investigate); }
+  .minimap .pip.s-alert       { fill: var(--alert); animation: pipPulse 0.9s infinite; }
+  @keyframes pipPulse { 0%,100% { opacity: 1 } 50% { opacity: 0.4 } }
+
+  /* ----- Bottom telemetry strip ------------------------------------- */
+  .telemetry {
+    position: absolute;
+    bottom: 3.2vh; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 28px;
+    font-family: var(--type-mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.18em;
+    color: var(--visor-dim);
+    text-transform: uppercase;
+  }
+  .telemetry .v { color: var(--visor); font-weight: 700; }
+</style>
+</head>
+<body>
+
+<div class="passthrough"></div>
+
+<!-- Hidden SVG defs: heat gradients shared by the minimap -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <radialGradient id="heatNominal">     <stop offset="0%" stop-color="#C3FFB7" stop-opacity="0.22"/><stop offset="100%" stop-color="#C3FFB7" stop-opacity="0"/></radialGradient>
+    <radialGradient id="heatMonitor">     <stop offset="0%" stop-color="#7DFFA0" stop-opacity="0.22"/><stop offset="100%" stop-color="#7DFFA0" stop-opacity="0"/></radialGradient>
+    <radialGradient id="heatTrack">       <stop offset="0%" stop-color="#FFB547" stop-opacity="0.25"/><stop offset="100%" stop-color="#FFB547" stop-opacity="0"/></radialGradient>
+    <radialGradient id="heatInvestigate"> <stop offset="0%" stop-color="#FF7A47" stop-opacity="0.28"/><stop offset="100%" stop-color="#FF7A47" stop-opacity="0"/></radialGradient>
+    <radialGradient id="heatAlert">       <stop offset="0%" stop-color="#FF3D3D" stop-opacity="0.32"/><stop offset="100%" stop-color="#FF3D3D" stop-opacity="0"/></radialGradient>
+  </defs>
+</svg>
+
+<!-- Static visor + brackets + reticle -->
+<div class="visor">
+  <object type="image/svg+xml" data="assets/visor.svg" style="width:100%;height:100%"></object>
+</div>
+
+<!-- ============================================================ -->
+<!--  Operator data — every block here is driven by Decision proto -->
+<!-- ============================================================ -->
+<div class="hud">
+
+  <!-- Top-left: SYSTEM block -->
+  <div class="status status-left">
+    <span><span class="led"></span><span class="lbl">SYS</span><span class="val">OSIRIS · ONLINE</span></span>
+    <span><span class="lbl">CAM</span><span class="val">PASSTHROUGH · 30FPS</span></span>
+    <span><span class="lbl">LAT</span><span class="val">112MS</span></span>
+    <span><span class="lbl">CONF</span><span class="val">0.91</span></span>
+  </div>
+
+  <!-- Top-center: THREAT level -->
+  <div class="threat">
+    <div class="label">THREAT LEVEL</div>
+    <div class="level">ELEVATED</div>
+    <div class="ticks">
+      <span class="on"></span><span class="on"></span><span class="on"></span><span></span><span></span>
+    </div>
+  </div>
+
+  <!-- Top-right: SESSION block -->
+  <div class="status status-right">
+    <span><span class="lbl">OP</span><span class="val">B-7 · RONEY</span></span>
+    <span><span class="lbl">SECTOR</span><span class="val">04 · NORTH</span></span>
+    <span><span class="lbl">ALERTS</span><span class="val warn">02</span><span class="led warn" style="margin-left:6px"></span></span>
+    <span><span class="lbl">LINK</span><span class="val">SECURE</span></span>
+  </div>
+
+  <!-- Heading tape -->
+  <div class="compass">
+    <span>340</span><span>350</span><span class="now">000 · N</span><span>010</span><span>020</span>
+  </div>
+
+  <!-- =================== Bounding markers ====================== -->
+
+  <!-- ALERT: weapon, top-of-stack, near reticle -->
+  <div class="marker s-alert" style="left: 47%; top: 38%; width: 9.5%; height: 22%;">
+    <div class="frame">
+      <i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i>
+      <div class="center"></div>
+    </div>
+    <div class="label">
+      <div class="id">TRK-0017</div>
+      <div class="row"><span class="k">CLS</span><span class="v">WEAPON</span></div>
+      <div class="row"><span class="k">CONF</span><span class="v">0.94</span></div>
+      <div class="row"><span class="k">RNG</span><span class="v">6.2 M</span></div>
+      <div class="row"><span class="k">VEL</span><span class="v">→ 0.4 M/S</span></div>
+    </div>
+    <div class="action">ALERT · ENGAGE PROTOCOL</div>
+  </div>
+
+  <!-- INVESTIGATE: person, mid-left -->
+  <div class="marker s-investigate" style="left: 18%; top: 45%; width: 7%; height: 26%;">
+    <div class="frame">
+      <i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i>
+      <div class="center"></div>
+    </div>
+    <div class="label">
+      <div class="id">TRK-0014</div>
+      <div class="row"><span class="k">CLS</span><span class="v">PERSON</span></div>
+      <div class="row"><span class="k">CONF</span><span class="v">0.87</span></div>
+      <div class="row"><span class="k">VEL</span><span class="v">← 1.2 M/S</span></div>
+    </div>
+    <div class="action">INVESTIGATE</div>
+  </div>
+
+  <!-- TRACK: vehicle, right side -->
+  <div class="marker s-track" style="left: 70%; top: 52%; width: 12%; height: 18%;">
+    <div class="frame">
+      <i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i>
+      <div class="center"></div>
+    </div>
+    <div class="label">
+      <div class="id">TRK-0011</div>
+      <div class="row"><span class="k">CLS</span><span class="v">VEHICLE</span></div>
+      <div class="row"><span class="k">CONF</span><span class="v">0.79</span></div>
+      <div class="row"><span class="k">VEL</span><span class="v">→ 4.8 M/S</span></div>
+    </div>
+    <div class="action">TRACK</div>
+  </div>
+
+  <!-- MONITOR: person, far left -->
+  <div class="marker s-monitor" style="left: 8%; top: 60%; width: 4.5%; height: 14%;">
+    <div class="frame">
+      <i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i>
+    </div>
+    <div class="label">
+      <div class="id">TRK-0009</div>
+      <div class="row"><span class="k">CLS</span><span class="v">PERSON</span></div>
+      <div class="row"><span class="k">CONF</span><span class="v">0.62</span></div>
+    </div>
+    <div class="action">MONITOR</div>
+  </div>
+
+  <!-- NOMINAL: drone, top right (small, distant) -->
+  <div class="marker s-nominal" style="left: 80%; top: 22%; width: 3.5%; height: 6%;">
+    <div class="frame">
+      <i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i>
+    </div>
+    <div class="label">
+      <div class="id">TRK-0021</div>
+      <div class="row"><span class="k">CLS</span><span class="v">DRONE</span></div>
+      <div class="row"><span class="k">CONF</span><span class="v">0.55</span></div>
+    </div>
+  </div>
+
+  <!-- Critical callout near the alert source -->
+  <div class="callout" style="left: 56%; top: 30%;">
+    <div class="head">CALLOUT · TRK-0017</div>
+    <div class="body">WEAPON DETECTED</div>
+  </div>
+
+  <!-- Operator directive band -->
+  <div class="directive">
+    <span class="pill">DIRECTIVE</span>
+    <span>ENGAGE TRK-0017 · HOLD POSITION · CONFIRM ID</span>
+  </div>
+
+  <!-- Compass minimap: every track in the FOV plotted at relative bearing/range,
+       plus heat blooms colored to dominant state. Operator faces 000° (N). -->
+  <div class="minimap">
+    <div class="tag"><span>RANGE <span class="v">20M</span></span><span>HDG <span class="v">000°</span></span></div>
+    <svg viewBox="0 0 200 200" class="map">
+      <circle class="range-ring" cx="100" cy="100" r="24"/>
+      <circle class="range-ring" cx="100" cy="100" r="48"/>
+      <circle class="range-ring" cx="100" cy="100" r="80"/>
+      <circle class="ring"       cx="100" cy="100" r="96"/>
+      <line   class="hdg-tick"   x1="100" y1="0" x2="100" y2="10"/>
+      <!-- heat per track, layered by state intensity -->
+      <g class="heat">
+        <circle cx="102" cy="75"  r="28" fill="url(#heatAlert)"/>
+        <circle cx="77"  cy="72"  r="24" fill="url(#heatInvestigate)"/>
+        <circle cx="143" cy="64"  r="22" fill="url(#heatTrack)"/>
+        <circle cx="32"  cy="75"  r="18" fill="url(#heatMonitor)"/>
+        <circle cx="169" cy="60"  r="16" fill="url(#heatNominal)"/>
+      </g>
+      <g class="pips">
+        <circle class="pip s-alert"       cx="102" cy="75" r="4"/>
+        <circle class="pip s-investigate" cx="77"  cy="72" r="3.6"/>
+        <circle class="pip s-track"       cx="143" cy="64" r="3.6"/>
+        <circle class="pip s-monitor"     cx="32"  cy="75" r="3.2"/>
+        <circle class="pip s-nominal"     cx="169" cy="60" r="3.0"/>
+      </g>
+      <g>
+        <text class="cardinal" x="100" y="-4"  text-anchor="middle">N</text>
+        <text                  x="100" y="208" text-anchor="middle">S</text>
+        <text                  x="-4"  y="103" text-anchor="middle">W</text>
+        <text                  x="204" y="103" text-anchor="middle">E</text>
+      </g>
+      <polygon class="op-chev" points="100,89 107,108 100,103 93,108"/>
+    </svg>
+    <div class="scale">5 · 10 · 20 M</div>
+  </div>
+
+  <!-- Bottom telemetry -->
+  <div class="telemetry">
+    <span><span class="v">04</span> TRACKS</span>
+    <span><span class="v">02</span> ALERTS</span>
+    <span>UPLINK <span class="v">98%</span></span>
+    <span>BATT <span class="v">76%</span></span>
+    <span>FRAME <span class="v">18420</span></span>
+  </div>
+
+</div>
+
+</body>
+</html>

@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2871 1269" fill="none" preserveAspectRatio="xMidYMid meet">
+  <!--
+    Osiris visor frame — Master Chief silhouette.
+    The path defines the operator's field of view; everything outside is matte.
+    Soft inner glow approximates the visor edge bloom. Corner brackets and the
+    center reticle are part of the static visor; data overlays live in the
+    HTML mockup so they can be driven by the decision feed.
+  -->
+
+  <defs>
+    <filter id="visorGlow" x="-5%" y="-5%" width="110%" height="110%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="14" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- Use the visor path itself as a clip so brackets/reticle never spill outside -->
+    <clipPath id="visorClip">
+      <path d="M2215.7 28C2244 28.0001 2270.19 42.9518 2284.58 67.3203L2323.59 133.372C2334.24 151.407 2351.53 164.546 2371.77 169.967L2783.71 280.346C2818.68 289.717 2843 321.412 2843 357.62V835.791C2843 847.007 2840.23 858.003 2832.46 866.097C2806.66 892.994 2720.79 961.739 2446.61 1081.66C2161.97 1206.16 1958.79 1233.75 1882.7 1239.87C1861.55 1241.57 1841.24 1233.18 1826.24 1218.18L1786 1177.95C1771 1162.94 1750.65 1154.52 1729.43 1154.52H1141.57C1120.35 1154.52 1100 1162.94 1085 1177.95L1044.76 1218.18C1029.76 1233.18 1009.45 1241.57 988.301 1239.87C912.209 1233.75 709.026 1206.16 424.392 1081.66C150.212 961.739 64.3431 892.994 38.5361 866.097C30.771 858.003 28 847.007 28 835.791V357.62C28 321.412 52.3195 289.717 87.2939 280.346L499.234 169.967C519.465 164.546 536.764 151.407 547.414 133.372L586.419 67.3203C600.809 42.9518 627.004 28.0001 655.305 28H2215.7Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Visor stroke + soft outer glow (kept from original frame) -->
+  <g filter="url(#visorGlow)">
+    <path
+      d="M2215.7 28C2244 28.0001 2270.19 42.9518 2284.58 67.3203L2323.59 133.372C2334.24 151.407 2351.53 164.546 2371.77 169.967L2783.71 280.346C2818.68 289.717 2843 321.412 2843 357.62V835.791C2843 847.007 2840.23 858.003 2832.46 866.097C2806.66 892.994 2720.79 961.739 2446.61 1081.66C2161.97 1206.16 1958.79 1233.75 1882.7 1239.87C1861.55 1241.57 1841.24 1233.18 1826.24 1218.18L1786 1177.95C1771 1162.94 1750.65 1154.52 1729.43 1154.52H1141.57C1120.35 1154.52 1100 1162.94 1085 1177.95L1044.76 1218.18C1029.76 1233.18 1009.45 1241.57 988.301 1239.87C912.209 1233.75 709.026 1206.16 424.392 1081.66C150.212 961.739 64.3431 892.994 38.5361 866.097C30.771 858.003 28 847.007 28 835.791V357.62C28 321.412 52.3195 289.717 87.2939 280.346L499.234 169.967C519.465 164.546 536.764 151.407 547.414 133.372L586.419 67.3203C600.809 42.9518 627.004 28.0001 655.305 28H2215.7Z"
+      stroke="#C3FFB7" stroke-width="4" />
+  </g>
+
+  <!-- Static instrumentation: brackets, reticle, scan baseline -->
+  <g clip-path="url(#visorClip)" stroke="#C3FFB7" fill="none" stroke-linecap="square">
+
+    <!-- Corner brackets (sharp, angular — Anduril language) -->
+    <!-- TL -->
+    <polyline points="160,260 160,320 220,320" stroke-width="3" opacity="0.85"/>
+    <!-- TR -->
+    <polyline points="2711,260 2711,320 2651,320" stroke-width="3" opacity="0.85"/>
+    <!-- BL -->
+    <polyline points="160,1010 160,950 220,950" stroke-width="3" opacity="0.85"/>
+    <!-- BR -->
+    <polyline points="2711,1010 2711,950 2651,950" stroke-width="3" opacity="0.85"/>
+
+    <!-- Center reticle: cross + 1° dot ring -->
+    <g stroke-width="2" opacity="0.9">
+      <line x1="1395" y1="635" x2="1435" y2="635"/>
+      <line x1="1475" y1="635" x2="1435" y2="635" transform="translate(40,0)"/>
+      <line x1="1435.5" y1="595" x2="1435.5" y2="618"/>
+      <line x1="1435.5" y1="652" x2="1435.5" y2="675"/>
+      <circle cx="1435.5" cy="635" r="2.5" fill="#C3FFB7" stroke="none"/>
+      <!-- 1° tick ring (subtle) -->
+      <circle cx="1435.5" cy="635" r="80" stroke-dasharray="2 18" opacity="0.45"/>
+    </g>
+
+    <!-- Status strip rules (top edge baseline) -->
+    <line x1="280" y1="200" x2="900" y2="200" stroke-width="1.5" opacity="0.55"/>
+    <line x1="1971" y1="200" x2="2591" y2="200" stroke-width="1.5" opacity="0.55"/>
+
+    <!-- Bottom callout baseline -->
+    <line x1="900" y1="1090" x2="1971" y2="1090" stroke-width="1.5" opacity="0.55"/>
+
+    <!-- Heading tape ticks above reticle -->
+    <g stroke-width="2" opacity="0.7">
+      <line x1="1235" y1="430" x2="1235" y2="450"/>
+      <line x1="1335" y1="430" x2="1335" y2="455"/>
+      <line x1="1435.5" y1="425" x2="1435.5" y2="460"/>
+      <line x1="1535" y1="430" x2="1535" y2="455"/>
+      <line x1="1635" y1="430" x2="1635" y2="450"/>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,22 @@
+[package]
+name    = "osiris-gateway"
+version = { workspace = true }
+edition = { workspace = true }
+
+[dependencies]
+tokio              = { workspace = true }
+tracing            = { workspace = true }
+tracing-subscriber = { workspace = true }
+serde              = { workspace = true }
+serde_json         = { workspace = true }
+prost              = { workspace = true }
+async-nats         = { workspace = true }
+anyhow             = { workspace = true }
+dashmap            = { workspace = true }
+futures            = { workspace = true }
+bytes              = { workspace = true }
+osiris-rules     = { path = "../osiris-rules" }
+osiris-llm       = { path = "../osiris-llm" }
+
+[build-dependencies]
+prost-build = { workspace = true }
